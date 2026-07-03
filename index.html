@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -299,8 +300,8 @@
   function updateGap() {
     const el = document.getElementById('s-gap');
     if (!el) return;
-    const rem = getMonthlyFixed() - monthCache.profit;
-    if (rem <= 0) { el.textContent='✅ 已打平！'; el.className='sum-val big green'; }
+    const rem = -monthCache.profit; // 淨利為正就是已打平
+    if (rem <= 0) { el.textContent='✅ 已打平！超賺 $'+Math.abs(rem).toLocaleString(); el.className='sum-val big green'; }
     else          { el.textContent='-$'+rem.toLocaleString(); el.className='sum-val big red'; }
   }
 
@@ -415,7 +416,7 @@
     const days = Object.keys(dayMap).length;
     const avgH = tHours>0 ? Math.round(tProfit/tHours) : 0;
     const monthly = getMonthlyFixed();
-    const gap = monthly - tProfit;
+    const gap = -tProfit; // 淨利為正就是已打平，不需要再跟月固定比
 
     html += `<div class="month-summary">
       <div class="stat-row"><span class="stat-name">總實收</span><span class="stat-val" style="color:var(--accent)">$${tIncome.toLocaleString()}</span></div>
@@ -429,7 +430,7 @@
       <div class="stat-row" style="background:var(--surface2);border-radius:8px;padding:10px 12px;margin-top:4px">
         <span class="stat-name">本月還差多少打平</span>
         <span class="stat-val" style="font-size:18px;color:${gap<=0?'var(--green)':'var(--red)'}">
-          ${gap<=0?'✅ 已打平！':'-$'+gap.toLocaleString()}</span>
+          ${gap<=0?'✅ 已打平！超賺 $'+Math.abs(gap).toLocaleString():'-$'+gap.toLocaleString()}</span>
       </div>
       <div class="stat-row"><span class="stat-name">出車天數</span><span class="stat-val">${days} 天</span></div>
       <div class="stat-row"><span class="stat-name">平均時薪</span><span class="stat-val">$${avgH.toLocaleString()}</span></div>
