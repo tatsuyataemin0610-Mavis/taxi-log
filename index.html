@@ -297,10 +297,11 @@
     updateGap();
   }
 
-  function updateGap() {
+ function updateGap() {
     const el = document.getElementById('s-gap');
     if (!el) return;
-    const rem = -monthCache.profit; // 淨利為正就是已打平
+    if (!monthCache.loaded) { el.textContent='載入中...'; el.className='sum-val big'; return; }
+    const rem = -monthCache.profit;
     if (rem <= 0) { el.textContent='✅ 已打平！超賺 $'+Math.abs(rem).toLocaleString(); el.className='sum-val big green'; }
     else          { el.textContent='-$'+rem.toLocaleString(); el.className='sum-val big red'; }
   }
