@@ -8,6 +8,10 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>計程車記帳</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="計程車記帳">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=DM+Mono:wght@400;500&display=swap');
   :root { --bg:#0f0f0f;--surface:#1a1a1a;--surface2:#242424;--border:#2e2e2e;--accent:#f5c518;--green:#4ade80;--red:#f87171;--text:#f0f0f0;--muted:#777; }
@@ -297,11 +301,10 @@
     updateGap();
   }
 
- function updateGap() {
+  function updateGap() {
     const el = document.getElementById('s-gap');
     if (!el) return;
-    if (!monthCache.loaded) { el.textContent='載入中...'; el.className='sum-val big'; return; }
-    const rem = getMonthlyFixed() - monthCache.profit;
+    const rem = -monthCache.profit; // 淨利為正就是已打平
     if (rem <= 0) { el.textContent='✅ 已打平！超賺 $'+Math.abs(rem).toLocaleString(); el.className='sum-val big green'; }
     else          { el.textContent='-$'+rem.toLocaleString(); el.className='sum-val big red'; }
   }
