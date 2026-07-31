@@ -1,0 +1,17 @@
+{
+  "name": "計程車記帳",
+  "short_name": "計程車",
+  "description": "計程車司機每日記帳工具",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f0f0f",
+  "theme_color": "#f5c518",
+  "icons": [
+    {
+      "src": "https://em-content.zobj.net/source/apple/354/taxi_1f695.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
