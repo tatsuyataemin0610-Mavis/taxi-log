@@ -304,7 +304,8 @@
   function updateGap() {
     const el = document.getElementById('s-gap');
     if (!el) return;
-    const rem = -monthCache.profit; // 淨利為正就是已打平
+    if (!monthCache.loaded) { el.textContent='載入中...'; el.className='sum-val big'; return; }
+    const rem = getMonthlyFixed() - monthCache.profit;
     if (rem <= 0) { el.textContent='✅ 已打平！超賺 $'+Math.abs(rem).toLocaleString(); el.className='sum-val big green'; }
     else          { el.textContent='-$'+rem.toLocaleString(); el.className='sum-val big red'; }
   }
@@ -420,7 +421,7 @@
     const days = Object.keys(dayMap).length;
     const avgH = tHours>0 ? Math.round(tProfit/tHours) : 0;
     const monthly = getMonthlyFixed();
-    const gap = -tProfit; // 淨利為正就是已打平，不需要再跟月固定比
+    const gap = getMonthlyFixed() - tProfit;
 
     html += `<div class="month-summary">
       <div class="stat-row"><span class="stat-name">總實收</span><span class="stat-val" style="color:var(--accent)">$${tIncome.toLocaleString()}</span></div>
