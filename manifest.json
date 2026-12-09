@@ -5,13 +5,51 @@
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f0f0f",
-  "theme_color": "#f5c518",
+  "background_color": "#f5f8f6",
+  "theme_color": "#2f9e84",
   "icons": [
     {
       "src": "https://em-content.zobj.net/source/apple/354/taxi_1f695.png",
       "sizes": "512x512",
       "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "記回家里程",
+      "short_name": "里程",
+      "url": "/?quick=odo",
+      "icons": [
+        {
+          "src": "https://em-content.zobj.net/source/apple/354/taxi_1f695.png",
+          "sizes": "512x512",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "記現金",
+      "short_name": "現金",
+      "url": "/?quick=cash",
+      "icons": [
+        {
+          "src": "https://em-content.zobj.net/source/apple/354/taxi_1f695.png",
+          "sizes": "512x512",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "記加油",
+      "short_name": "加油",
+      "url": "/?quick=fuel",
+      "icons": [
+        {
+          "src": "https://em-content.zobj.net/source/apple/354/taxi_1f695.png",
+          "sizes": "512x512",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
