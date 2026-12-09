@@ -434,9 +434,13 @@
     const box=document.getElementById('goalCard'); if(!box) return;
     if(!monthLoaded){ box.innerHTML='<div class="goal-sub">目標進度載入中...</div>'; return; }
     const st=getSettings();
-    const leftWeek=7-((today.getDay()+6)%7);                       // 含今天
-    const dim=new Date(today.getFullYear(),today.getMonth()+1,0).getDate();
-    const leftMonth=dim-today.getDate()+1;
+    // 只算週一到週五；今天已有實收就視為今天做完，不算在「剩餘天數」
+    const start=new Date(today.getFullYear(),today.getMonth(),today.getDate());
+    if(todayData().income>0) start.setDate(start.getDate()+1);
+    const wdays=(from,to)=>{ let n=0; for(const d=new Date(from); d<=to; d.setDate(d.getDate()+1)){ const w=d.getDay(); if(w>=1&&w<=5) n++; } return n; };
+    const friday=new Date(weekStart()); friday.setDate(friday.getDate()+4);
+    const leftWeek=wdays(start,friday);
+    const leftMonth=wdays(start,new Date(today.getFullYear(),today.getMonth()+1,0));
     box.innerHTML=goalRow('本週實收目標',weekIncome(),st.goalWeek,leftWeek)+goalRow('本月實收目標',monthAgg.t.income,st.goalMonth,leftMonth);
   }
 
