@@ -111,6 +111,14 @@
   .btn-cancel{background:var(--surface2);color:var(--text);flex:0 0 30%!important}
   .btn-ok{background:var(--accent);color:#fff}
   .btn-ok:disabled{opacity:.5}
+  .goal-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+  .goal-row+.goal-row{margin-top:12px}
+  .goal-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted)}
+  .goal-top b{font-size:15px;color:var(--text);font-weight:700}
+  .gbar{height:8px;background:var(--surface2);border-radius:6px;overflow:hidden;margin:6px 0 4px}
+  .gbar i{display:block;height:100%;background:var(--accent);border-radius:6px;transition:width .4s}
+  .goal-sub{font-size:11px;color:var(--muted)}
+  .qbtn.sub{padding:10px 8px;font-size:13px;font-weight:500;color:var(--muted);grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -152,6 +160,8 @@
     </div>
   </div>
 
+  <div class="goal-card" id="goalCard"></div>
+
   <div class="section-title" style="margin-top:6px">快速記錄（記在今天）</div>
   <div class="quick-grid">
     <button class="qbtn wide" onclick="openSheet('odo')"><span class="ic">🚗</span>出發里程</button>
@@ -161,6 +171,7 @@
     <button class="qbtn" onclick="openSheet('etc')"><span class="ic">🛣️</span>ETC</button>
     <button class="qbtn" onclick="openSheet('other')"><span class="ic">🧾</span>其他支出</button>
     <button class="qbtn" onclick="openSheet('hours')"><span class="ic">🕐</span>上線小時</button>
+    <button class="qbtn sub" onclick="openSheet('odoEnd')">🏠 回家里程（選填：休假前、或車會被私用時才記）</button>
   </div>
   <div class="chips" id="todayChips"></div>
 
@@ -279,6 +290,10 @@
     <span class="sum-val yellow" id="cfg-total" style="font-size:20px">$0</span>
   </div>
   <div class="input-row"><span class="input-icon">📅</span><div class="input-info"><div class="input-label">預計每月出車天數</div><input class="input-field" type="number" id="cfg-days" placeholder="26"></div><span class="input-unit">天</span></div>
+  <div class="section-title">實收目標</div>
+  <div class="input-row"><span class="input-icon">🎯</span><div class="input-info"><div class="input-label">每週實收目標（週一到週日）</div><input class="input-field" type="number" id="cfg-goalweek" placeholder="23000"></div><span class="input-unit">元/週</span></div>
+  <div class="input-row"><span class="input-icon">🏁</span><div class="input-info"><div class="input-label">每月實收目標</div><input class="input-field" type="number" id="cfg-goalmonth" placeholder="90000"></div><span class="input-unit">元/月</span></div>
+  <div class="goal-sub" style="margin:4px 2px 0">設定會存到雲端，你和先生的手機共用同一份。</div>
   <button class="btn-save" onclick="saveSettings()">儲存設定</button>
 </div>
 
@@ -311,8 +326,8 @@
   document.getElementById('todayBadge').textContent = todayKey;
   document.getElementById('recordDate').value = todayStr;
 
-  const DEF = { loan:20000, line:4200, ins:0, labor:2730, maintain:10000, parent:15000, days:26 };
-  function getSettings() { return JSON.parse(localStorage.getItem('taxiSettings')||'null') || DEF; }
+  const DEF = { loan:20000, line:4200, ins:0, labor:2730, maintain:10000, parent:15000, days:26, goalWeek:23000, goalMonth:90000 };
+  function getSettings() { let o=null; try{o=JSON.parse(localStorage.getItem('taxiSettings')||'null');}catch{} return Object.assign({},DEF,o||{}); }
   function getMonthlyFixed() { const s=getSettings(); return s.loan+s.line+s.ins+s.labor+s.maintain+s.parent; }
   function getDailyFixed()   { const s=getSettings(); return Math.round(getMonthlyFixed()/s.days); }
   function pn(v) { return +(String(v||'0').replace(/,/g,''))||0; }
@@ -325,8 +340,11 @@
     rows.slice(1).forEach(r=>{
       if(!r[0]) return;
       const k=normDate(r[0]);
-      const d=dayMap[k]||(dayMap[k]={label:k,income:0,fixed:0,fuel:0,km:0,hours:0,profit:0});
-      d.income+=pn(r[5]); d.fuel+=pn(r[2]); d.km+=pn(r[3]); d.hours+=pn(r[4]);
+      const d=dayMap[k]||(dayMap[k]={label:k,income:0,fixed:0,fuel:0,km:0,hours:0,profit:0,uber:0,cash:0,manual:0,cat:{}});
+      const note=String(r[8]||''), inc=pn(r[5]), fu=pn(r[2]);
+      d.income+=inc; d.fuel+=fu; d.km+=pn(r[3]); d.hours+=pn(r[4]);
+      if(inc>0){ if(note.startsWith('Uber')) d.uber+=inc; else if(note==='現金') d.cash+=inc; else d.manual+=inc; }
+      if(fu>0){ const c=['加油','ETC','其他'].includes(note)?note:'未分類'; d.cat[c]=(d.cat[c]||0)+fu; }
       d.fixed=Math.max(d.fixed,pn(r[1]));
       d.profit=d.income-d.fixed-d.fuel;
     });
@@ -339,8 +357,8 @@
       const pa=a[0].split('/').map(Number), pb=b[0].split('/').map(Number);
       return pa[0]-pb[0]||pa[1]-pb[1];
     }).map(e=>e[1]);
-    const t={income:0,fixed:0,fuel:0,km:0,hours:0,profit:0};
-    days.forEach(d=>{for(const k in t) t[k]+=d[k];});
+    const t={income:0,fixed:0,fuel:0,km:0,hours:0,profit:0,uber:0,cash:0,manual:0,cat:{}};
+    days.forEach(d=>{for(const k in t){ if(k!=='cat') t[k]+=d[k]; } for(const c in d.cat) t.cat[c]=(t.cat[c]||0)+d.cat[c];});
     return {dayMap,days,t};
   }
 
@@ -351,18 +369,65 @@
     return data.rows||[];
   }
 
+  let prevAgg=null, odoRows=[];
+  function weekStart(){ const d=new Date(today.getFullYear(),today.getMonth(),today.getDate()); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d; }
   async function loadMonth(){
     try{
       monthAgg=aggregate(await fetchMonth(today.getFullYear(),today.getMonth()));
       monthLoaded=true;
+      const ws=weekStart();
+      if(ws.getMonth()!==today.getMonth()) prevAgg=aggregate(await fetchMonth(ws.getFullYear(),ws.getMonth()));
     }catch{ monthLoaded=false; }
     renderHome();
+  }
+  async function loadOdo(){
+    try{ const g=await fetch(API+'?odo=1',{cache:'no-store'}).then(r=>r.json()); odoRows=g.rows||[]; }catch{}
+  }
+  const SKEYS=['loan','line','ins','labor','maintain','parent','days','goalWeek','goalMonth'];
+  async function syncSettings(){
+    try{
+      const g=await fetch(API+'?settings=1',{cache:'no-store'}).then(r=>r.json());
+      const c=g.settings||{};
+      if(Object.keys(c).length){
+        const cur=getSettings(); SKEYS.forEach(k=>{ if(c[k]!=null) cur[k]=c[k]; });
+        localStorage.setItem('taxiSettings',JSON.stringify(cur));
+      }else if(localStorage.getItem('taxiSettings')){
+        await post({action:'settings',settings:getSettings()});   // 雲端還沒有：把這支手機已存的設定上傳
+      }
+      loadSettings(); renderHome();
+    }catch{}
+  }
+
+  /* ---------- 目標進度 ---------- */
+  function weekIncome(){
+    let sum=0; const ws=weekStart();
+    for(let d=new Date(ws); d<=today; d.setDate(d.getDate()+1)){
+      const agg=(d.getMonth()===today.getMonth())?monthAgg:prevAgg;
+      const x=agg&&agg.dayMap[(d.getMonth()+1)+'/'+d.getDate()]; if(x) sum+=x.income;
+    }
+    return sum;
+  }
+  function goalRow(title,cur,goal,leftDays){
+    const pct=goal>0?Math.min(100,Math.round(cur/goal*100)):0, rem=Math.max(0,goal-cur);
+    let sub = rem<=0 ? '🎉 已達標，超過 $'+fmt(cur-goal) : '還差 $'+fmt(rem)+(leftDays>0?'，剩 '+leftDays+' 天，平均每天要 $'+fmt(rem/leftDays):'');
+    return `<div class="goal-row"><div class="goal-top"><span>${title}</span><span><b>$${fmt(cur)}</b> / $${fmt(goal)}　${pct}%</span></div>
+      <div class="gbar"><i style="width:${pct}%"></i></div><div class="goal-sub">${sub}</div></div>`;
+  }
+  function renderGoals(){
+    const box=document.getElementById('goalCard'); if(!box) return;
+    if(!monthLoaded){ box.innerHTML='<div class="goal-sub">目標進度載入中...</div>'; return; }
+    const st=getSettings();
+    const leftWeek=7-((today.getDay()+6)%7);                       // 含今天
+    const dim=new Date(today.getFullYear(),today.getMonth()+1,0).getDate();
+    const leftMonth=dim-today.getDate()+1;
+    box.innerHTML=goalRow('本週實收目標',weekIncome(),st.goalWeek,leftWeek)+goalRow('本月實收目標',monthAgg.t.income,st.goalMonth,leftMonth);
   }
 
   /* ---------- 首頁 ---------- */
   function todayData(){ return (monthAgg&&monthAgg.dayMap[todayKey])||{income:0,fixed:0,fuel:0,km:0,hours:0,profit:0}; }
 
   function renderHome(){
+    renderGoals();
     const d=todayData();
     document.getElementById('h-income').textContent='$'+fmt(d.income);
     const pEl=document.getElementById('h-profit');
@@ -400,6 +465,7 @@
   /* ---------- 快速記錄 ---------- */
   const KINDS={
     odo:  {icon:'🚗',title:'出發里程',unit:'km'},
+    odoEnd:{icon:'🏠',title:'回家里程',unit:'km'},
     uber: {icon:'📱',title:'Uber 實收',unit:'元'},
     cash: {icon:'💵',title:'現金收入',unit:'元'},
     fuel: {icon:'⛽',title:'加油',unit:'元'},
@@ -409,11 +475,11 @@
   };
   let curKind=null;
 
-  function getOdo(){ return JSON.parse(localStorage.getItem('taxiOdo')||'{}'); }
-  function prevOdo(){
-    const o=getOdo(); const ks=Object.keys(o).filter(k=>k<todayStr).sort();
-    return ks.length?{date:ks[ks.length-1],val:o[ks[ks.length-1]]}:null;
+  function lastStart(before){
+    const a=odoRows.filter(x=>x.type!=='end'&&x.date<before).sort((x,y)=>x.date<y.date?-1:1);
+    return a.length?a[a.length-1]:null;
   }
+  function odoToday(type){ return odoRows.find(x=>x.date===todayStr&&(type==='end'?x.type==='end':x.type!=='end')); }
 
   function openSheet(kind){
     curKind=kind; const k=KINDS[kind];
@@ -422,10 +488,14 @@
     if(kind==='uber') hint='今天的 Uber 實收（自動同步也會填，重複填會覆蓋，不會加倍）';
     if(kind==='cash') hint='現金另外加在今天實收上，可累加多筆';
     if(kind==='odo'){
-      const p=prevOdo(), t=getOdo()[todayStr];
-      if(!p) hint= t ? '起點已記 '+t+'，再填會更新起點' : '第一次使用：先記下今天的起點，下次出發起自動算公里';
-      else if(t) hint='今天已記 '+t+'，再填會補上差額（算給 '+normDate(p.date)+'）';
-      else hint='上次 '+p.val+'（'+normDate(p.date)+'），填今天出發里程，會算出 '+normDate(p.date)+' 跑了多少公里';
+      const p=lastStart(todayStr), t=odoToday('start');
+      if(!p) hint= t ? '起點已記 '+t.value+'，再填會更新起點' : '第一次使用：先記下今天的起點，下次出發起自動算公里';
+      else if(t) hint='今天已記 '+t.value+'，再填會更新（'+normDate(p.date)+' 的公里會重算）';
+      else hint='上次 '+p.value+'（'+normDate(p.date)+'），填今天出發里程，會算出 '+normDate(p.date)+' 跑了多少公里';
+    }
+    if(kind==='odoEnd'){
+      const t=odoToday('start');
+      hint = t ? '今天出發 '+t.value+'。記了回家里程，今天公里就以「回家 − 出發」為準' : '請先記今天的出發里程';
     }
     document.getElementById('sheetHint').textContent=hint;
     const inp=document.getElementById('sheetInput'); inp.value='';
@@ -452,23 +522,26 @@
     if(!(v>0)){ showToast('請輸入大於 0 的數字',true); return; }
     const k=KINDS[kind];
     const body={date:todayStr,fixed:0,fuel:0,km:0,hours:0,income:0};
-    let logText=String(v), odoStore=null;
+    let logText=String(v);
 
-    if(kind==='odo'){
-      const odo=getOdo(), t=odo[todayStr], p=prevOdo();
-      if(!p){   // 沒有前一次紀錄：只更新起點
-        odo[todayStr]=v; localStorage.setItem('taxiOdo',JSON.stringify(odo));
-        addLog(k.icon,'起點 '+v); closeSheet(); renderHome();
-        showToast('✅ 已記下起點，下次出發起自動算公里'); return;
-      }
-      const base = (t!==undefined) ? t : p.val;
-      if(v<=base){ showToast('比已記的 '+base+' 小，請確認',true); return; }
-      body.km=v-base; body.date=p.date;      // 公里算給「上一次出車的那一天」
-      odoStore=v; logText=v+'（'+normDate(p.date)+' +'+Math.round(body.km*10)/10+' km）';
-    }else if(kind==='uber'){ body.income=v; body.source='uber'; body.note='Uber（手動）'; logText='$'+v+'（覆蓋）'; }
+    if(kind==='odo'||kind==='odoEnd'){      // 里程存雲端，由後端算公里
+      const ok=document.getElementById('sheetOk'); ok.disabled=true; ok.textContent='儲存中...';
+      try{
+        const r=await post({action:'odo',date:todayStr,type:kind==='odo'?'start':'end',value:v});
+        if(r.success){
+          const u=(r.updates||[]).map(x=>normDate(x.date)+' '+x.km+' km').join('、');
+          addLog(k.icon,v+(u?'（'+u+'）':'（起點）')); closeSheet();
+          showToast(u?'✅ 已記錄，'+u:'✅ 已記下起點，下次出發起自動算公里');
+          await loadOdo(); await loadMonth();
+        }else showToast('❌ '+r.error,true);
+      }catch{ showToast('❌ 網路錯誤',true); }
+      ok.disabled=false; ok.textContent='確定'; return;
+    }
+
+    if(kind==='uber'){ body.income=v; body.source='uber'; body.note='Uber（手動）'; logText='$'+v+'（覆蓋）'; }
     else if(kind==='cash'){ body.income=v; body.note='現金'; logText='$'+v; }
     else if(kind==='hours'){ body.hours=v; logText=v+' 小時'; }
-    else { body.fuel=v; logText='$'+v; }
+    else { body.fuel=v; body.note={fuel:'加油',etc:'ETC',other:'其他'}[kind]||''; logText='$'+v; }
 
     // 當天只算一次固定攤提：有收入、且今天還沒有攤提時才帶入
     if(body.income>0 && todayData().fixed===0) body.fixed=getDailyFixed();
@@ -477,7 +550,6 @@
     try{
       const data=await post(body);
       if(data.success){
-        if(odoStore!==null){ const o=getOdo(); o[todayStr]=odoStore; localStorage.setItem('taxiOdo',JSON.stringify(o)); }
         addLog(k.icon,logText); closeSheet(); showToast('✅ 已記錄 '+k.title);
         await loadMonth();
       }else showToast('❌ '+data.error,true);
@@ -503,6 +575,8 @@
     document.getElementById('cfg-maintain').value= s.maintain;
     document.getElementById('cfg-parent').value  = s.parent;
     document.getElementById('cfg-days').value    = s.days;
+    document.getElementById('cfg-goalweek').value  = s.goalWeek;
+    document.getElementById('cfg-goalmonth').value = s.goalMonth;
     updateCfgTotal();
   }
 
@@ -524,9 +598,14 @@
       maintain:+document.getElementById('cfg-maintain').value||0,
       parent:  +document.getElementById('cfg-parent').value  ||0,
       days:    +document.getElementById('cfg-days').value    ||26,
+      goalWeek: +document.getElementById('cfg-goalweek').value  ||23000,
+      goalMonth:+document.getElementById('cfg-goalmonth').value ||90000,
     };
     localStorage.setItem('taxiSettings', JSON.stringify(s));
-    showToast('✅ 設定已儲存'); renderHome();
+    renderHome();
+    post({action:'settings',settings:s})
+      .then(r=>showToast(r.success?'✅ 設定已儲存（雲端同步）':'⚠️ 只存在這支手機，雲端同步失敗',!r.success))
+      .catch(()=>showToast('⚠️ 只存在這支手機，雲端同步失敗',true));
   }
 
   function updateSummary() {
@@ -635,8 +714,12 @@
 
     html += `<div class="month-summary">
       <div class="stat-row"><span class="stat-name">總實收</span><span class="stat-val" style="color:var(--accent)">$${tIncome.toLocaleString()}</span></div>
+      ${t.uber?`<div class="stat-row"><span class="stat-name">　├ Uber</span><span class="stat-val">$${t.uber.toLocaleString()}</span></div>`:''}
+      ${t.cash?`<div class="stat-row"><span class="stat-name">　├ 現金</span><span class="stat-val">$${t.cash.toLocaleString()}</span></div>`:''}
+      ${t.manual?`<div class="stat-row"><span class="stat-name">　└ 手動記錄（舊資料）</span><span class="stat-val">$${t.manual.toLocaleString()}</span></div>`:''}
       <div class="stat-row"><span class="stat-name">固定開銷攤提</span><span class="stat-val" style="color:var(--red)">-$${tFixed.toLocaleString()}</span></div>
       <div class="stat-row"><span class="stat-name">油費/ETC/其他</span><span class="stat-val" style="color:var(--red)">-$${tFuel.toLocaleString()}</span></div>
+      ${Object.keys(t.cat).length>1||(Object.keys(t.cat)[0]&&Object.keys(t.cat)[0]!=='未分類')?Object.entries(t.cat).map(([c,v])=>`<div class="stat-row"><span class="stat-name">　└ ${c}</span><span class="stat-val">-$${v.toLocaleString()}</span></div>`).join(''):''}
       <div class="stat-row" style="border-top:1px solid var(--border);margin-top:4px;padding-top:12px">
         <span class="stat-name" style="color:var(--text);font-weight:700">本月淨利</span>
         <span class="stat-val" style="font-size:20px;color:${tProfit>=0?'var(--accent)':'var(--red)'}">
@@ -661,9 +744,9 @@
     t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2500);
   }
 
-  loadSettings(); updateSummary(); renderHome(); loadMonth();
-  const q=new URLSearchParams(location.search).get('quick');
-  if(q && KINDS[q]) openSheet(q);
+  loadSettings(); updateSummary(); renderHome();
+  loadMonth().then(loadOdo).then(syncSettings).then(()=>{ const q=new URLSearchParams(location.search).get('quick'); if(q && KINDS[q]) openSheet(q); });
+
 </script>
 </body>
 </html>
