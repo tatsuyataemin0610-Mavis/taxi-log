@@ -713,10 +713,12 @@
   let reportRows=[];
   function renderReport(rows) {
     if (rows.length<=1) { document.getElementById('reportContent').innerHTML='<div class="empty">本月尚無記錄</div>'; return; }
-    const {days,t}=aggregate(rows);
+    const {days:allDays,t}=aggregate(rows);
+    const days=allDays.filter(d=>d.income>0);   // 只有支出的日子不算出車日、不畫進長條圖
     const {income:tIncome,fixed:tFixed,fuel:tFuel,km:tKm,hours:tHours,profit:tProfit}=t;
 
     const maxI=Math.max(1,...days.map(d=>d.income)), dg=Math.round(getSettings().goalMonth/getSettings().days);
+    if(!days.length){ document.getElementById('reportContent').innerHTML='<div class="empty">本月尚無收入記錄</div>'+entriesHtml(rows); return; }
     let html = `<div class="chart-card"><div class="goal-top"><span>每日實收</span><span>虛線＝每日目標 $${dg.toLocaleString()}</span></div>
       <div class="bars">${days.map(d=>`<div class="b ${d.income<dg?'low':''}" style="height:${Math.round(d.income/maxI*100)}%" title="${d.label} $${d.income}"></div>`).join('')}
       <div class="tgt" style="bottom:${Math.min(100,Math.round(dg/maxI*100))}%"></div></div>
@@ -724,7 +726,7 @@
       <div class="table-wrap"><table><tr>
       <th>日期</th><th>實收</th><th>固定</th><th>油費</th><th>時數</th>
       <th style="color:var(--accent)">淨利</th></tr>`;
-    days.forEach(d=>{
+    allDays.forEach(d=>{
       const cls=d.profit>=0?'pos':'neg';
       html+=`<tr>
         <td class="td-date">${d.label}</td>
