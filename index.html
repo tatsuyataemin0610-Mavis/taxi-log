@@ -330,6 +330,11 @@
       d.fixed=Math.max(d.fixed,pn(r[1]));
       d.profit=d.income-d.fixed-d.fuel;
     });
+    // 有收入但沒有帶固定攤提的日子（例如 Uber 自動同步），自動補上每日攤提
+    Object.values(dayMap).forEach(d=>{
+      if(d.income>0 && d.fixed===0) d.fixed=getDailyFixed();
+      d.profit=d.income-d.fixed-d.fuel;
+    });
     const days=Object.entries(dayMap).sort((a,b)=>{
       const pa=a[0].split('/').map(Number), pb=b[0].split('/').map(Number);
       return pa[0]-pb[0]||pa[1]-pb[1];
@@ -414,6 +419,8 @@
     curKind=kind; const k=KINDS[kind];
     document.getElementById('sheetTitle').textContent=k.icon+' '+k.title+'（'+k.unit+'）';
     let hint='記在今天 '+todayKey;
+    if(kind==='uber') hint='今天的 Uber 實收（自動同步也會填，重複填會覆蓋，不會加倍）';
+    if(kind==='cash') hint='現金另外加在今天實收上，可累加多筆';
     if(kind==='odo'){
       const p=prevOdo(), t=getOdo()[todayStr];
       if(t) hint='今天已記 '+t+'，再填會補上差額';
@@ -461,7 +468,8 @@
         showToast('✅ 已記下起點，明天起自動算公里'); return;
       }
       odoStore=v; logText=v+'（+'+Math.round(body.km*10)/10+' km）';
-    }else if(kind==='uber'||kind==='cash'){ body.income=v; logText='$'+v; }
+    }else if(kind==='uber'){ body.income=v; body.source='uber'; body.note='Uber（手動）'; logText='$'+v+'（覆蓋）'; }
+    else if(kind==='cash'){ body.income=v; body.note='現金'; logText='$'+v; }
     else if(kind==='hours'){ body.hours=v; logText=v+' 小時'; }
     else { body.fuel=v; logText='$'+v; }
 
