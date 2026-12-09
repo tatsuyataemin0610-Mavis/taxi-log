@@ -133,7 +133,7 @@ async function upsertKmRow(sheets, date, km) {
   const cur = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A2:I${MAX_ROWS}` });
   const rows = cur.data.values || [];
   const idx = rows.findIndex(r => r[0] === dayLabel && r[8] === '里程');
-  const row = idx >= 0 ? idx + 2 : rows.length + 2;
+  const row = idx >= 0 ? idx + 2 : nextRowOf(rows);
   await sheets.spreadsheets.values.update({
     spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A${row}:I${row}`,
     valueInputOption: 'RAW', requestBody: { values: [[dayLabel, 0, 0, km, 0, 0, 0, 0, '里程']] }
@@ -167,6 +167,12 @@ async function recordOdo(sheets, date, type, value) {
   return { success: true, updates };
 }
 
+// 下一個空列：最後一筆有資料的列 + 1（刪除後留下的空白列會被重複利用）
+function nextRowOf(rows) {
+  let n = rows.length;
+  while (n > 0 && !(rows[n - 1] || []).some(c => c !== '' && c != null)) n--;
+  return n + 2;
+}
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -187,6 +193,41 @@ module.exports = async (req, res) => {
         return res.status(400).json({ error: 'date/type/value invalid' });
       const r = await recordOdo(sheets, date, type, num(value));
       return res.status(r.error ? 400 : 200).json(r);
+    }
+
+    if (req.method === 'POST' && req.body && (req.body.action === 'editRow' || req.body.action === 'deleteRow')) {
+      const { action, yearMonth, row, expectDate, values } = req.body;
+      const rn = parseInt(row, 10);
+      if (!/^\d{4}年\d{2}月$/.test(String(yearMonth || '')) || !(rn >= 2 && rn <= MAX_ROWS))
+        return res.status(400).json({ error: 'row invalid' });
+      const cur = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A2:I${MAX_ROWS}` });
+      const rows = cur.data.values || [];
+      const r0 = rows[rn - 2];
+      // 防呆：列號對應的日期必須和畫面上看到的一致，否則表示表格已被別人改過，拒絕
+      if (!r0 || r0[0] !== expectDate) return res.status(409).json({ error: '這筆資料已被更動，請重新整理再試' });
+      if (action === 'deleteRow') {
+        rows.splice(rn - 2, 1);
+        const pad = rows.map(x => { const y = x.slice(0, 9); while (y.length < 9) y.push(''); return y; });
+        pad.push(['', '', '', '', '', '', '', '', '']);
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A2:I${pad.length + 1}`,
+          valueInputOption: 'RAW', requestBody: { values: pad }
+        });
+        return res.status(200).json({ success: true });
+      }
+      const v = values || {};
+      const nr = r0.slice(0, 9); while (nr.length < 9) nr.push('');
+      if (v.income != null) nr[5] = num(v.income);
+      if (v.fuel != null) { nr[2] = num(v.fuel); nr[6] = num(v.fuel); }
+      if (v.km != null) nr[3] = num(v.km);
+      if (v.hours != null) nr[4] = num(v.hours);
+      if (v.fixed != null) nr[1] = num(v.fixed);
+      nr[7] = num(nr[5]) - num(nr[1]) - num(nr[2]);
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A${rn}:I${rn}`,
+        valueInputOption: 'RAW', requestBody: { values: [nr] }
+      });
+      return res.status(200).json({ success: true });
     }
 
     if (req.method === 'POST' && req.body && req.body.action === 'uberDaily') {
@@ -216,7 +257,7 @@ module.exports = async (req, res) => {
         const idx = rows.findIndex(r => r[0] === dayLabel && String(r[8] || '').startsWith('Uber'));
         const keepFixed = f > 0 ? f : (idx >= 0 ? num(rows[idx][1]) : 0);
         const vals = [dayLabel, keepFixed, 0, 0, 0, inc, 0, inc - keepFixed, note || 'Uber'];
-        const row = idx >= 0 ? idx + 2 : rows.length + 2;
+        const row = idx >= 0 ? idx + 2 : nextRowOf(rows);
         await sheets.spreadsheets.values.update({
           spreadsheetId: SPREADSHEET_ID,
           range: `${yearMonth}!A${row}:I${row}`,
@@ -229,7 +270,7 @@ module.exports = async (req, res) => {
       }
 
       const profit = inc - f - fu;
-      const nextRow = rows.length + 2;
+      const nextRow = nextRowOf(rows);
       await sheets.spreadsheets.values.update({
         spreadsheetId: SPREADSHEET_ID,
         range: `${yearMonth}!A${nextRow}:I${nextRow}`,
@@ -241,6 +282,12 @@ module.exports = async (req, res) => {
 
     if (req.method === 'GET' && req.query && req.query.settings) {
       return res.status(200).json({ settings: await readSettings(sheets) });
+    }
+    if (req.method === 'GET' && req.query && req.query.uberDaily) {
+      try {
+        const r = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${UBER_TAB}!A2:J1000` });
+        return res.status(200).json({ rows: r.data.values || [] });
+      } catch { return res.status(200).json({ rows: [] }); }
     }
     if (req.method === 'GET' && req.query && req.query.odo) {
       return res.status(200).json({ rows: await readOdo(sheets) });
