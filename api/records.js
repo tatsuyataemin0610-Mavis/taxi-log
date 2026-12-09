@@ -72,6 +72,101 @@ async function upsertUberDays(sheets, days) {
   return { added, updated };
 }
 
+// ===== 通用：建立分頁 =====
+async function ensureTab(sheets, title, headers, cols) {
+  const sp = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+  if (sp.data.sheets.find(x => x.properties.title === title)) return;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: { requests: [{ addSheet: { properties: { title, gridProperties: { rowCount: 1000, columnCount: cols, frozenRowCount: 1 } } } }] }
+  });
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID, range: `${title}!A1:${String.fromCharCode(64 + cols)}1`,
+    valueInputOption: 'RAW', requestBody: { values: [headers] }
+  });
+}
+
+// ===== 設定分頁（固定開銷、目標；兩支手機共用） =====
+const SET_TAB = '設定';
+async function readSettings(sheets) {
+  await ensureTab(sheets, SET_TAB, ['項目', '數值', '更新時間'], 3);
+  const r = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${SET_TAB}!A2:B100` });
+  const out = {};
+  (r.data.values || []).forEach(x => { if (x[0]) out[x[0]] = num(x[1]); });
+  return out;
+}
+async function writeSettings(sheets, obj) {
+  await ensureTab(sheets, SET_TAB, ['項目', '數值', '更新時間'], 3);
+  const cur = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${SET_TAB}!A2:A100` });
+  const keys = (cur.data.values || []).map(x => x[0]);
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  const data = []; let next = keys.length + 2;
+  for (const k of Object.keys(obj)) {
+    const i = keys.indexOf(k);
+    if (i >= 0) data.push({ range: `${SET_TAB}!A${i+2}:C${i+2}`, values: [[k, num(obj[k]), stamp]] });
+    else { data.push({ range: `${SET_TAB}!A${next}:C${next}`, values: [[k, num(obj[k]), stamp]] }); keys.push(k); next++; }
+  }
+  if (data.length) await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SPREADSHEET_ID, requestBody: { valueInputOption: 'RAW', data } });
+}
+
+// ===== 里程分頁：出發里程(start)、回家里程(end，選填) =====
+const ODO_TAB = '里程';
+async function readOdo(sheets) {
+  await ensureTab(sheets, ODO_TAB, ['日期', '類型', '里程', '記錄時間'], 4);
+  const r = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${ODO_TAB}!A2:C1000` });
+  return (r.data.values || []).filter(x => x[0]).map(x => ({ date: x[0], type: x[1], value: num(x[2]) }));
+}
+// 某天行駛公里：有回家里程 → 回家−出發；否則 → 下一次出發−這次出發
+function kmFor(list, date) {
+  const st = {}, en = {};
+  list.forEach(x => { (x.type === 'end' ? en : st)[x.date] = x.value; });
+  if (st[date] == null) return null;
+  if (en[date] != null) return en[date] - st[date];
+  const later = Object.keys(st).filter(d => d > date).sort();
+  return later.length ? st[later[0]] - st[date] : null;
+}
+async function upsertKmRow(sheets, date, km) {
+  const d = new Date(date);
+  const yearMonth = `${d.getFullYear()}年${String(d.getMonth()+1).padStart(2,'0')}月`;
+  const dayLabel = `${d.getMonth()+1}月${d.getDate()}日`;
+  await getOrCreateSheet(sheets, yearMonth);
+  const cur = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A2:I${MAX_ROWS}` });
+  const rows = cur.data.values || [];
+  const idx = rows.findIndex(r => r[0] === dayLabel && r[8] === '里程');
+  const row = idx >= 0 ? idx + 2 : rows.length + 2;
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID, range: `${yearMonth}!A${row}:I${row}`,
+    valueInputOption: 'RAW', requestBody: { values: [[dayLabel, 0, 0, km, 0, 0, 0, 0, '里程']] }
+  });
+}
+async function recordOdo(sheets, date, type, value) {
+  const list = await readOdo(sheets);
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  const next = list.filter(x => !(x.date === date && x.type === type)).concat([{ date, type, value }]);
+  // 先算受影響的日期，有不合理的公里就整筆拒絕，不寫入
+  const starts = [...new Set(next.filter(x => x.type !== 'end').map(x => x.date))].sort();
+  const affected = new Set([date]);
+  const prev = starts.filter(d => d < date).pop(); if (prev) affected.add(prev);
+  const updates = [];
+  for (const d of affected) {
+    const km = kmFor(next, d);
+    if (km == null) continue;
+    if (km <= 0) return { error: `里程比 ${d === date ? '出發' : d} 的紀錄小，請確認數字` };
+    updates.push({ date: d, km: Math.round(km * 10) / 10 });
+  }
+  // 寫入里程紀錄（同一天同類型覆蓋）
+  const rowsRaw = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: `${ODO_TAB}!A2:B1000` });
+  const keys = (rowsRaw.data.values || []).map(x => x[0] + '|' + x[1]);
+  const i = keys.indexOf(date + '|' + type);
+  const row = i >= 0 ? i + 2 : keys.length + 2;
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID, range: `${ODO_TAB}!A${row}:D${row}`,
+    valueInputOption: 'RAW', requestBody: { values: [[date, type, value, stamp]] }
+  });
+  for (const u of updates) await upsertKmRow(sheets, u.date, u.km);
+  return { success: true, updates };
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -81,6 +176,18 @@ module.exports = async (req, res) => {
   try {
     const auth = getAuth();
     const sheets = google.sheets({ version: 'v4', auth });
+
+    if (req.method === 'POST' && req.body && req.body.action === 'settings') {
+      await writeSettings(sheets, req.body.settings || {});
+      return res.status(200).json({ success: true });
+    }
+    if (req.method === 'POST' && req.body && req.body.action === 'odo') {
+      const { date, type, value } = req.body;
+      if (!date || isNaN(new Date(date).getTime()) || !(num(value) > 0) || !['start', 'end'].includes(type))
+        return res.status(400).json({ error: 'date/type/value invalid' });
+      const r = await recordOdo(sheets, date, type, num(value));
+      return res.status(r.error ? 400 : 200).json(r);
+    }
 
     if (req.method === 'POST' && req.body && req.body.action === 'uberDaily') {
       const r = await upsertUberDays(sheets, Array.isArray(req.body.days) ? req.body.days : []);
@@ -130,6 +237,13 @@ module.exports = async (req, res) => {
         requestBody: { values: [[dayLabel, f, fu, num(km), num(hours), inc, fu, profit, note || '']] }
       });
       return res.status(200).json({ success: true, profit });
+    }
+
+    if (req.method === 'GET' && req.query && req.query.settings) {
+      return res.status(200).json({ settings: await readSettings(sheets) });
+    }
+    if (req.method === 'GET' && req.query && req.query.odo) {
+      return res.status(200).json({ rows: await readOdo(sheets) });
     }
 
     if (req.method === 'GET') {
