@@ -16,7 +16,7 @@
   ],
   "shortcuts": [
     {
-      "name": "記回家里程",
+      "name": "記出發里程",
       "short_name": "里程",
       "url": "/?quick=odo",
       "icons": [

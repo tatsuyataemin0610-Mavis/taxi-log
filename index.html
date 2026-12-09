@@ -154,7 +154,7 @@
 
   <div class="section-title" style="margin-top:6px">快速記錄（記在今天）</div>
   <div class="quick-grid">
-    <button class="qbtn wide" onclick="openSheet('odo')"><span class="ic">🏠</span>回家里程</button>
+    <button class="qbtn wide" onclick="openSheet('odo')"><span class="ic">🚗</span>出發里程</button>
     <button class="qbtn" onclick="openSheet('uber')"><span class="ic">📱</span>Uber 實收</button>
     <button class="qbtn" onclick="openSheet('cash')"><span class="ic">💵</span>現金收入</button>
     <button class="qbtn" onclick="openSheet('fuel')"><span class="ic">⛽</span>加油</button>
@@ -399,7 +399,7 @@
 
   /* ---------- 快速記錄 ---------- */
   const KINDS={
-    odo:  {icon:'🏠',title:'回家里程',unit:'km'},
+    odo:  {icon:'🚗',title:'出發里程',unit:'km'},
     uber: {icon:'📱',title:'Uber 實收',unit:'元'},
     cash: {icon:'💵',title:'現金收入',unit:'元'},
     fuel: {icon:'⛽',title:'加油',unit:'元'},
@@ -423,9 +423,9 @@
     if(kind==='cash') hint='現金另外加在今天實收上，可累加多筆';
     if(kind==='odo'){
       const p=prevOdo(), t=getOdo()[todayStr];
-      if(t) hint='今天已記 '+t+'，再填會補上差額';
-      else if(p) hint='上次 '+p.val+'（'+normDate(p.date)+'），填新里程自動算公里';
-      else hint='第一次使用：先記下起點，明天起自動算公里';
+      if(!p) hint= t ? '起點已記 '+t+'，再填會更新起點' : '第一次使用：先記下今天的起點，下次出發起自動算公里';
+      else if(t) hint='今天已記 '+t+'，再填會補上差額（算給 '+normDate(p.date)+'）';
+      else hint='上次 '+p.val+'（'+normDate(p.date)+'），填今天出發里程，會算出 '+normDate(p.date)+' 跑了多少公里';
     }
     document.getElementById('sheetHint').textContent=hint;
     const inp=document.getElementById('sheetInput'); inp.value='';
@@ -456,18 +456,15 @@
 
     if(kind==='odo'){
       const odo=getOdo(), t=odo[todayStr], p=prevOdo();
-      if(t){
-        if(v<=t){ showToast('比今天已記的 '+t+' 小，請到完整記帳修正',true); return; }
-        body.km=v-t;
-      }else if(p){
-        if(v<=p.val){ showToast('比上次 '+p.val+' 小，請確認',true); return; }
-        body.km=v-p.val;
-      }else{
+      if(!p){   // 沒有前一次紀錄：只更新起點
         odo[todayStr]=v; localStorage.setItem('taxiOdo',JSON.stringify(odo));
         addLog(k.icon,'起點 '+v); closeSheet(); renderHome();
-        showToast('✅ 已記下起點，明天起自動算公里'); return;
+        showToast('✅ 已記下起點，下次出發起自動算公里'); return;
       }
-      odoStore=v; logText=v+'（+'+Math.round(body.km*10)/10+' km）';
+      const base = (t!==undefined) ? t : p.val;
+      if(v<=base){ showToast('比已記的 '+base+' 小，請確認',true); return; }
+      body.km=v-base; body.date=p.date;      // 公里算給「上一次出車的那一天」
+      odoStore=v; logText=v+'（'+normDate(p.date)+' +'+Math.round(body.km*10)/10+' km）';
     }else if(kind==='uber'){ body.income=v; body.source='uber'; body.note='Uber（手動）'; logText='$'+v+'（覆蓋）'; }
     else if(kind==='cash'){ body.income=v; body.note='現金'; logText='$'+v; }
     else if(kind==='hours'){ body.hours=v; logText=v+' 小時'; }
