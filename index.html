@@ -376,7 +376,7 @@
     const g=document.getElementById('h-gap');
     if(!monthLoaded){ g.textContent='載入中...'; g.className='sum-val big'; }
     else{
-      const rem=getMonthlyFixed()-monthAgg.t.profit;
+      const rem=getMonthlyFixed()-(monthAgg.t.income-monthAgg.t.fuel);   // 還差 = 月固定 −（月實收 − 變動支出）
       if(rem<=0){ g.textContent='✅ 超賺 $'+fmt(Math.abs(rem)); g.className='sum-val big green'; }
       else      { g.textContent='-$'+fmt(rem); g.className='sum-val big red'; }
     }
@@ -549,7 +549,7 @@
     const g=document.getElementById('s-gap');
     if(!monthLoaded){ g.textContent='載入中...'; g.className='sum-val big'; }
     else{
-      const rem=getMonthlyFixed()-monthAgg.t.profit;
+      const rem=getMonthlyFixed()-(monthAgg.t.income-monthAgg.t.fuel);   // 還差 = 月固定 −（月實收 − 變動支出）
       if(rem<=0){ g.textContent='✅ 已打平！超賺 $'+fmt(Math.abs(rem)); g.className='sum-val big green'; }
       else      { g.textContent='-$'+fmt(rem); g.className='sum-val big red'; }
     }
@@ -634,7 +634,7 @@
     html += '</table></div>';
 
     const avgH = tHours>0 ? Math.round(tProfit/tHours) : 0;
-    const gap = getMonthlyFixed() - tProfit;
+    const gap = getMonthlyFixed() - (tIncome - tFuel);   // 還差 = 月固定 −（月實收 − 變動支出）
 
     html += `<div class="month-summary">
       <div class="stat-row"><span class="stat-name">總實收</span><span class="stat-val" style="color:var(--accent)">$${tIncome.toLocaleString()}</span></div>
