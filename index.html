@@ -119,6 +119,19 @@
   .gbar i{display:block;height:100%;background:var(--accent);border-radius:6px;transition:width .4s}
   .goal-sub{font-size:11px;color:var(--muted)}
   .qbtn.sub{padding:10px 8px;font-size:13px;font-weight:500;color:var(--muted);grid-column:1/-1}
+  .bars{display:flex;align-items:flex-end;gap:2px;height:110px;padding:6px 2px 0;position:relative}
+  .bars .b{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px;opacity:.85}
+  .bars .b.low{background:var(--red);opacity:.7}
+  .bars .tgt{position:absolute;left:0;right:0;border-top:1.5px dashed var(--muted)}
+  .chart-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+  .chart-cap{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;margin-top:4px}
+  .ent{display:flex;align-items:center;gap:8px;padding:9px 4px;border-bottom:1px solid var(--border);font-size:13px}
+  .ent .d{width:48px;color:var(--muted)} .ent .k{flex:1} .ent .v{font-weight:700}
+  .ent button{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:4px 9px;font-size:12px;color:var(--muted)}
+  .ent button.del{color:var(--red)}
+  .hbar{display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0}
+  .hbar .n{width:34px;color:var(--muted)} .hbar .t{flex:1;background:var(--surface2);border-radius:5px;height:14px;overflow:hidden}
+  .hbar .t i{display:block;height:100%;background:var(--accent)} .hbar .x{width:64px;text-align:right}
 </style>
 </head>
 <body>
@@ -132,6 +145,7 @@
   <div class="tab active" data-tab="home" onclick="switchTab('home')">今天</div>
   <div class="tab" data-tab="record" onclick="switchTab('record')">完整記帳</div>
   <div class="tab" data-tab="report" onclick="switchTab('report')">月報表</div>
+  <div class="tab" data-tab="analysis" onclick="switchTab('analysis')">分析</div>
   <div class="tab" data-tab="settings" onclick="switchTab('settings')">設定</div>
 </div>
 
@@ -275,6 +289,9 @@
   </div>
   <div id="reportContent"><div class="loading">載入中...</div></div>
 </div>
+
+<!-- 分析 -->
+<div class="page" id="page-analysis"><div id="analysisContent"><div class="loading">載入中...</div></div></div>
 
 <!-- 設定 -->
 <div class="page" id="page-settings">
@@ -669,6 +686,7 @@
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-'+tab).classList.add('active');
     if (tab==='report')   loadReport();
+    if (tab==='analysis') loadAnalysis();
     if (tab==='settings') loadSettings();
     if (tab==='home')     renderHome();
   }
@@ -684,16 +702,22 @@
     const ym = `${reportYear}年${String(reportMonth+1).padStart(2,'0')}月`;
     document.getElementById('monthLabel').textContent = ym;
     document.getElementById('reportContent').innerHTML = '<div class="loading">載入中...</div>';
-    try { renderReport(await fetchMonth(reportYear,reportMonth)); }
+    try { const r=await fetchMonth(reportYear,reportMonth); reportRows=r; renderReport(r); }
     catch { document.getElementById('reportContent').innerHTML='<div class="empty">載入失敗</div>'; }
   }
 
+  let reportRows=[];
   function renderReport(rows) {
     if (rows.length<=1) { document.getElementById('reportContent').innerHTML='<div class="empty">本月尚無記錄</div>'; return; }
     const {days,t}=aggregate(rows);
     const {income:tIncome,fixed:tFixed,fuel:tFuel,km:tKm,hours:tHours,profit:tProfit}=t;
 
-    let html = `<div class="table-wrap"><table><tr>
+    const maxI=Math.max(1,...days.map(d=>d.income)), dg=Math.round(getSettings().goalMonth/getSettings().days);
+    let html = `<div class="chart-card"><div class="goal-top"><span>每日實收</span><span>虛線＝每日目標 $${dg.toLocaleString()}</span></div>
+      <div class="bars">${days.map(d=>`<div class="b ${d.income<dg?'low':''}" style="height:${Math.round(d.income/maxI*100)}%" title="${d.label} $${d.income}"></div>`).join('')}
+      <div class="tgt" style="bottom:${Math.min(100,Math.round(dg/maxI*100))}%"></div></div>
+      <div class="chart-cap"><span>${days[0].label}</span><span>${days[days.length-1].label}</span></div></div>
+      <div class="table-wrap"><table><tr>
       <th>日期</th><th>實收</th><th>固定</th><th>油費</th><th>時數</th>
       <th style="color:var(--accent)">淨利</th></tr>`;
     days.forEach(d=>{
@@ -735,7 +759,76 @@
       <div class="stat-row"><span class="stat-name">總里程</span><span class="stat-val">${Math.round(tKm).toLocaleString()} km</span></div>
       <div class="stat-row"><span class="stat-name">總上線時數</span><span class="stat-val">${tHours} 小時</span></div>
     </div>`;
+    html += entriesHtml(rows);
     document.getElementById('reportContent').innerHTML = html;
+  }
+
+  /* ---------- 逐筆明細：修改／刪除 ---------- */
+  function entryInfo(r){
+    const n=String(r[8]||''), inc=pn(r[5]), fu=pn(r[2]), km=pn(r[3]), h=pn(r[4]);
+    if(inc>0) return {k:'income',label:n.startsWith('Uber')?'Uber':(n==='現金'?'現金':'實收'),val:inc,unit:'$'};
+    if(fu>0)  return {k:'fuel',label:['加油','ETC','其他'].includes(n)?n:'支出',val:fu,unit:'$'};
+    if(km>0)  return {k:'km',label:'里程',val:km,unit:'km'};
+    if(h>0)   return {k:'hours',label:'上線',val:h,unit:'h'};
+    return null;
+  }
+  function entriesHtml(rows){
+    const list=[];
+    rows.forEach((r,i)=>{ if(i===0||!r||!r[0]) return; const e=entryInfo(r); if(e) list.push({row:i+1,date:r[0],e}); });
+    if(!list.length) return '';
+    return `<div class="section-title" style="margin-top:16px">逐筆明細（可修改／刪除）</div><div class="chart-card" style="padding:4px 12px">`+
+      list.slice().reverse().map(x=>`<div class="ent"><span class="d">${normDate(x.date)}</span><span class="k">${x.e.label}</span>
+        <span class="v">${x.e.unit==='$'?'$':''}${x.e.val.toLocaleString()}${x.e.unit==='$'?'':' '+x.e.unit}</span>
+        <button onclick="editEntry(${x.row},'${x.date}','${x.e.k}',${x.e.val})">修改</button>
+        <button class="del" onclick="delEntry(${x.row},'${x.date}')">刪除</button></div>`).join('')+`</div>`;
+  }
+  function ymLabel(){ return `${reportYear}年${String(reportMonth+1).padStart(2,'0')}月`; }
+  async function delEntry(row,date){
+    if(!confirm('刪除 '+date+' 這筆記錄？無法復原。\n（Uber 的記錄晚上排程會依 Uber 資料重新寫入）')) return;
+    try{ const r=await post({action:'deleteRow',yearMonth:ymLabel(),row,expectDate:date});
+      if(r.success){ showToast('✅ 已刪除'); await loadReport(); await loadMonth(); } else showToast('❌ '+r.error,true);
+    }catch{ showToast('❌ 網路錯誤',true); }
+  }
+  async function editEntry(row,date,key,val){
+    const v=prompt('修改 '+date+' 的數字',val); if(v===null) return;
+    const n=parseFloat(v); if(!(n>=0)){ showToast('請輸入數字',true); return; }
+    try{ const r=await post({action:'editRow',yearMonth:ymLabel(),row,expectDate:date,values:{[key]:n}});
+      if(r.success){ showToast('✅ 已修改'); await loadReport(); await loadMonth(); } else showToast('❌ '+r.error,true);
+    }catch{ showToast('❌ 網路錯誤',true); }
+  }
+
+  /* ---------- 分析頁（用 Uber每日 + 各月資料） ---------- */
+  async function loadAnalysis(){
+    const box=document.getElementById('analysisContent');
+    box.innerHTML='<div class="loading">載入中...</div>';
+    try{
+      const g=await fetch(API+'?uberDaily=1',{cache:'no-store'}).then(r=>r.json());
+      const days=(g.rows||[]).filter(r=>r[0]).map(r=>({date:new Date(r[0]),trips:pn(r[1]),inc:pn(r[2]),km:pn(r[3]),min:pn(r[4]),cancel:pn(r[8])}))
+        .filter(d=>!isNaN(d.date)&&d.trips>0);
+      if(!days.length){ box.innerHTML='<div class="empty">還沒有 Uber 每日資料</div>'; return; }
+      const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+      const tInc=sum(days,d=>d.inc), tTrips=sum(days,d=>d.trips), tKm=sum(days,d=>d.km), tMin=sum(days,d=>d.min);
+      const names=['日','一','二','三','四','五','六'], wd=names.map((n,i)=>{ const a=days.filter(d=>d.date.getDay()===i); return {n,c:a.length,avg:a.length?sum(a,d=>d.inc)/a.length:0}; });
+      const wmax=Math.max(1,...wd.map(x=>x.avg));
+      const mm={}; days.forEach(d=>{ const k=d.date.getFullYear()+'/'+String(d.date.getMonth()+1).padStart(2,'0'); const o=mm[k]||(mm[k]={inc:0,n:0}); o.inc+=d.inc; o.n++; });
+      const ks=Object.keys(mm).sort(), mmax=Math.max(1,...ks.map(k=>mm[k].inc));
+      const best=days.slice().sort((a,b)=>b.inc-a.inc).slice(0,3);
+      const row=(n,t,x)=>`<div class="hbar"><span class="n">${n}</span><span class="t"><i style="width:${Math.round(t)}%"></i></span><span class="x">${x}</span></div>`;
+      box.innerHTML=`
+      <div class="chart-card"><div class="goal-top"><span>Uber 整體（${days.length} 天）</span><span><b>$${Math.round(tInc).toLocaleString()}</b></span></div>
+        <div class="stat-row"><span class="stat-name">平均每出車日</span><span class="stat-val">$${Math.round(tInc/days.length).toLocaleString()}</span></div>
+        <div class="stat-row"><span class="stat-name">每趟均價</span><span class="stat-val">$${Math.round(tInc/tTrips)}（共 ${tTrips} 趟）</span></div>
+        <div class="stat-row"><span class="stat-name">每載客公里收入</span><span class="stat-val">$${tKm?(tInc/tKm).toFixed(1):'-'}</span></div>
+        <div class="stat-row"><span class="stat-name">每載客小時收入</span><span class="stat-val">$${tMin?Math.round(tInc/(tMin/60)).toLocaleString():'-'}</span></div>
+        <div class="goal-sub">載客指有乘客在車上的時間／里程，不含空車與等單。</div></div>
+      <div class="section-title">星期幾最好賺（平均每天實收）</div>
+      <div class="chart-card">${wd.map(x=>row('週'+x.n,x.avg/wmax*100,x.c?'$'+Math.round(x.avg).toLocaleString():'-')).join('')}</div>
+      <div class="section-title">每月 Uber 實收</div>
+      <div class="chart-card">${ks.map(k=>row(k.slice(2),mm[k].inc/mmax*100,'$'+Math.round(mm[k].inc).toLocaleString())).join('')}
+        <div class="goal-sub">每月出車天數：${ks.map(k=>k.slice(5)+'月 '+mm[k].n+'天').join('、')}</div></div>
+      <div class="section-title">單日最高</div>
+      <div class="chart-card">${best.map(d=>`<div class="ent"><span class="d">${d.date.getMonth()+1}/${d.date.getDate()}</span><span class="k">${d.trips} 趟</span><span class="v">$${Math.round(d.inc).toLocaleString()}</span></div>`).join('')}</div>`;
+    }catch{ box.innerHTML='<div class="empty">載入失敗</div>'; }
   }
 
   function showToast(msg,isError=false) {
@@ -744,6 +837,10 @@
     t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2500);
   }
 
+  let lastRef=Date.now();
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible' && Date.now()-lastRef>20000){ lastRef=Date.now(); loadMonth().then(loadOdo).then(syncSettings); }
+  });
   loadSettings(); updateSummary(); renderHome();
   loadMonth().then(loadOdo).then(syncSettings).then(()=>{ const q=new URLSearchParams(location.search).get('quick'); if(q && KINDS[q]) openSheet(q); });
 
